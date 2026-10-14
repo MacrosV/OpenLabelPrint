@@ -1,0 +1,13 @@
+# Machine-specific: the Android SDK path.
+local.properties
+
+.gradle/
+build/
+.kotlin/
+.idea/
+*.iml
+.DS_Store
+captures/
+*.hprof
+hs_err_pid*.log
+replay_pid*.log
