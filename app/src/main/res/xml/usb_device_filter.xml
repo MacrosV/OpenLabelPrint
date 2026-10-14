@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GPL-2.0-or-later (see LICENSE at the repository root).
+
+     Every USB device some driver in INSTALLED_DRIVERS handles, so Android
+     offers OpenLabelPrint when one is plugged in (design note, decision 9,
+     2026-10-14). Ids are decimal. DriverRegistryTest fails when a driver's
+     id is missing here. -->
+<resources>
+    <!-- DYMO LabelWriter 450 (0x0922:0x0020), drivers/dymo-labelwriter -->
+    <usb-device vendor-id="2338" product-id="32" />
+</resources>

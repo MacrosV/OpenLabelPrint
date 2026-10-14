@@ -1,4 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- GPL-2.0-or-later (see LICENSE at the repository root). -->
 <resources>
     <string name="app_name">OpenLabelPrint</string>
+
+    <string name="main_printer_heading">Printer</string>
+    <string name="main_no_printer">No supported printer is connected. Plug one in over USB.</string>
+    <string name="main_no_drivers">This build has no printer drivers, so it cannot find a printer.</string>
+    <!-- 1: the printer's name, 2: the driver's name, 3: the driver's id, 4: the USB permission line -->
+    <string name="main_printer_line">%1$s\nDriver: %2$s (%3$s)\nConnected · %4$s</string>
+    <string name="main_usb_permission_granted">USB permission granted</string>
+    <string name="main_usb_permission_missing">USB permission not yet granted</string>
+    <string name="main_test_print">Test print</string>
+    <string name="main_test_print_sending">Printing…</string>
+    <string name="main_test_print_ok">Test label sent.</string>
+    <!-- 1: the status, 2: the detail -->
+    <string name="main_test_print_failed">Test print failed: %1$s. %2$s</string>
+    <string name="main_allowed_heading">Apps allowed to print</string>
+    <string name="main_no_allowed_apps">None yet. An app is added when it first asks to print and you allow it.</string>
+    <!-- 1: the app's name, 2: its package -->
+    <string name="main_allowed_app">%1$s\n%2$s</string>
+    <string name="main_remove">Remove</string>
+
+    <!-- 1: the asking app's name -->
+    <string name="request_access_question">Allow %1$s to print without asking?</string>
+    <string name="request_access_detail">%1$s will be able to print labels on your printer without showing a screen each time. You can remove it in OpenLabelPrint at any time.</string>
+    <string name="request_access_allow">Allow</string>
+    <string name="request_access_deny">Don\'t allow</string>
 </resources>

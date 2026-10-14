@@ -2,21 +2,60 @@
 <!-- GPL-2.0-or-later (see LICENSE at the repository root). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Not required, so the app still installs on a phone without USB host
+         and can say so, rather than being hidden from it. -->
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="false" />
+
     <application
+        android:name=".OpenLabelPrintApp"
         android:allowBackup="false"
         android:label="@string/app_name"
         android:supportsRtl="true">
 
-        <!-- A placeholder so the build has something to assemble. Sprint 121
-             replaces it with the printer screen, the print service and the
-             REQUEST_ACCESS activity. -->
+        <!-- The printer screen. Also offered by Android when a supported
+             printer is plugged in, which is the usual way a user grants the
+             USB permission. -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_device_filter" />
         </activity>
+
+        <!-- The allow-once question (design note, decision 7). Exported so
+             that any app may ask; it learns who asks from getCallingPackage. -->
+        <activity
+            android:name=".RequestAccessActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar">
+            <intent-filter>
+                <action android:name="io.github.macrosv.openlabelprint.action.REQUEST_ACCESS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- The bound print service (design note, decision 6). Exported and
+             unprotected by a permission on purpose: the allow-once list, not
+             a manifest permission, decides who may print, so that a client
+             needs nothing but PROTOCOL.md. -->
+        <service
+            android:name=".PrintService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="io.github.macrosv.openlabelprint.action.BIND_PRINT_SERVICE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

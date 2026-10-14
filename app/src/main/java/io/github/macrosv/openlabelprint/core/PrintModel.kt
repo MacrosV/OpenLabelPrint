@@ -1,0 +1,65 @@
+/*
+ * OpenLabelPrint
+ * Copyright (C) 2026 macrosv
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+package io.github.macrosv.openlabelprint.core
+
+import io.github.macrosv.openlabelprint.driver.LabelPrinterDriver
+import io.github.macrosv.openlabelprint.protocol.OpenLabelPrintContract
+
+/**
+ * An attached device that a registered driver handles.
+ *
+ * Only attached printers are listed: the app keeps no memory of printers
+ * it has seen, so every printer it reports is connected.
+ */
+data class Printer(val device: AttachedDevice, val driver: LabelPrinterDriver) {
+    /** Built from the device's USB address, so it is stable for as long as it stays plugged in. */
+    val id: String get() = "usb:${device.key}"
+
+    /** What the printer calls itself, falling back to the driver's name. */
+    val name: String get() = device.productName?.takeIf { it.isNotBlank() } ?: driver.displayName
+}
+
+/**
+ * A print's options, already defaulted the way PROTOCOL.md says, so the
+ * engine never has to ask what an absent key means.
+ */
+data class PrintOptions(
+    val printerId: String? = null,
+    val mediaId: String? = null,
+    val copies: Int = OpenLabelPrintContract.OptionKeys.DEFAULT_COPIES,
+    val jobName: String? = null,
+) {
+    companion object {
+        /**
+         * Applies the protocol's defaults: a copy count below 1 counts as 1,
+         * and a blank printer or media id counts as absent.
+         */
+        fun of(printerId: String?, mediaId: String?, copies: Int?, jobName: String?): PrintOptions =
+            PrintOptions(
+                printerId = printerId?.takeIf { it.isNotBlank() },
+                mediaId = mediaId?.takeIf { it.isNotBlank() },
+                copies = (copies ?: OpenLabelPrintContract.OptionKeys.DEFAULT_COPIES).coerceAtLeast(1),
+                jobName = jobName,
+            )
+    }
+}
+
+/** What a print came to: one of [OpenLabelPrintContract.Status] and a line for a log. */
+data class PrintResult(val status: String, val message: String? = null) {
+    val isOk: Boolean get() = status == OpenLabelPrintContract.Status.OK
+}
+
+/** Who asked for a print, which decides whether the allow-once rule applies. */
+sealed interface Caller {
+    /** OpenLabelPrint's own screen, printing its test label. Always allowed. */
+    data object ThisApp : Caller
+
+    /**
+     * Another app, known by every package that shares its Linux uid, because
+     * a uid is all Binder tells us and several packages may share one.
+     */
+    data class OtherApp(val packages: List<String>) : Caller
+}
