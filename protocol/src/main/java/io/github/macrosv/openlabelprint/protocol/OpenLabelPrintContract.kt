@@ -95,7 +95,7 @@ object OpenLabelPrintContract {
 
         /**
          * String. Which driver module handles this printer, such as
-         * "dymo-labelwriter". For display and diagnosis; a client should not
+         * "acme-thermal". For display and diagnosis; a client should not
          * change its behaviour by driver.
          */
         const val DRIVER_ID: String = "driverId"
