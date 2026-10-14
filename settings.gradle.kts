@@ -35,3 +35,4 @@ rootProject.name = "OpenLabelPrint"
 // driver-api: the GPL interface every printer driver implements.
 // app: the OpenLabelPrint app and its print service.
 include(":protocol", ":driver-api", ":app")
+include(":drivers:dymo-labelwriter")
