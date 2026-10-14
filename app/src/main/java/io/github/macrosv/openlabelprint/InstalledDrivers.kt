@@ -6,6 +6,7 @@
 package io.github.macrosv.openlabelprint
 
 import io.github.macrosv.openlabelprint.driver.LabelPrinterDriver
+import io.github.macrosv.openlabelprint.driver.dymo.DymoLabelWriterDriver
 
 /**
  * THE LIST OF DRIVERS THIS APP SHIPS. A new printer's pull request adds its
@@ -14,14 +15,7 @@ import io.github.macrosv.openlabelprint.driver.LabelPrinterDriver
  * `res/xml/usb_device_filter.xml` (`DriverRegistryTest` fails until the
  * filter lists them). Drivers are modules in this one repo, so users
  * install one app (the user, 2026-10-14).
- *
- * Empty for now: Sprint 121 was built in parallel with the first driver
- * (Sprint 120), so the coordinator wires in
- * `io.github.macrosv.openlabelprint.driver.dymo.DymoLabelWriterDriver` (an
- * `object`, so no parentheses) here at integration, after adding
- * `implementation(project(":drivers:dymo-labelwriter"))` to
- * `app/build.gradle.kts`.
  */
 val INSTALLED_DRIVERS: List<LabelPrinterDriver> = listOf(
-    // DymoLabelWriterDriver,  <- the coordinator adds this at integration
+    DymoLabelWriterDriver,
 )

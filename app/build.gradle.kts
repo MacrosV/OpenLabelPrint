@@ -33,6 +33,7 @@ kotlin {
 dependencies {
     implementation(project(":protocol"))
     implementation(project(":driver-api"))
+    implementation(project(":drivers:dymo-labelwriter"))
 
     @Suppress("UNCHECKED_CAST")
     testImplementation(project.extra["junit4"] as FileCollection)
