@@ -19,7 +19,9 @@ hands the driver a thresholded picture.
    - `encode(label, media)`: the complete byte stream that prints `label`
      once, from reset through eject. `label` is already left-aligned,
      black-and-white, MSB-first, and at most `printableWidthDots` wide — a
-     driver never scales, crops or thresholds. `encode` is called again for
+     driver never scales, crops or thresholds, and it prints blank rows too,
+     including those at the bottom, because they are the app's margin.
+     `encode` is called again for
      each copy, so keep it stateless.
    - `probeBytes()`: bytes that ask the printer for its status before a job,
      or `null` if your printer has none. Reading the reply is left to a

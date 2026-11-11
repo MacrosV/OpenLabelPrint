@@ -65,7 +65,8 @@ class DymoLabelWriterDriverTest {
             write(byteArrayOf(0x1B, 'B'.code.toByte(), 0x00))
             write(0x16)
             write(dataRow())
-            // Row 303: the trailing blank row is never flushed.
+            // Row 303: the trailing blank row is fed, so the bottom margin prints.
+            write(byteArrayOf(0x1B, 'f'.code.toByte(), 0x01, 1))
             // EndPage: form feed / eject.
             write(byteArrayOf(0x1B, 'E'.code.toByte()))
         }.toByteArray()

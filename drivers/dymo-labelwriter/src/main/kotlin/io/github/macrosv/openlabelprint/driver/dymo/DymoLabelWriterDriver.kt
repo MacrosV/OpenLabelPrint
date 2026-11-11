@@ -112,7 +112,11 @@ object DymoLabelWriterDriver : LabelPrinterDriver {
                 output.write(row)
             }
         }
-        // Trailing blank lines are not flushed; the form feed ejects regardless.
+        // Blank rows at the bottom are fed, not dropped. The CUPS driver this
+        // adapts dropped them, so a receipt ended right at its last line of
+        // text; the image is the label, and its bottom margin is the app's
+        // to choose (user, 2026-11-11: about 1/4" below the footer).
+        if (emptyLines > 0) flushSkipLines(emptyLines, output)
     }
 
     /** Emits ESC f 0x01 n commands to skip [count] blank lines (batched ≤ 255 each). */

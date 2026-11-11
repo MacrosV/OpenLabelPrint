@@ -105,7 +105,9 @@ show the user what is there.
 
 Draw **one PNG per label**, in any bit depth. Its width must be at most the
 printer's `printableWidthDots`; the service refuses a wider image rather than
-crop it. Pick your raster resolution as
+crop it. Every row prints, blank ones included: white space you leave at
+the top or bottom of the image is the label's margin, so trim the image to
+the margin you want. Pick your raster resolution as
 
 ```
 dpi = min(printer dpi, printableWidthDots ÷ label width in inches)
