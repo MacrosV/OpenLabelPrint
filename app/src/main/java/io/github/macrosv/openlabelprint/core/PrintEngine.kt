@@ -26,7 +26,11 @@ import java.util.concurrent.atomic.AtomicInteger
  * The order of the checks is part of the contract a client sees:
  * <ol>
  *   <li>NOT_ALLOWED, before anything is read, so an app that has not been
- *   allowed learns nothing and costs nothing;</li>
+ *   allowed learns nothing and costs nothing. Only [Caller.OtherApp] is
+ *   checked: this app's own Test print and a job from Android's Print
+ *   dialog ([Caller.SystemPrint]) are trusted, and share the same queue so
+ *   that no two jobs ever interleave on the USB pipe (coordinator, Sprint
+ *   124 decision 2, 2026-11-11);</li>
  *   <li>BUSY, when the queue is full;</li>
  *   <li>BAD_IMAGE for a picture that does not decode, read before the
  *   printer is looked for so that a client writing into a pipe is always

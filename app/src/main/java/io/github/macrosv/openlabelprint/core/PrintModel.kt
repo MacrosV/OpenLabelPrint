@@ -16,10 +16,15 @@ import io.github.macrosv.openlabelprint.protocol.OpenLabelPrintContract
  */
 data class Printer(val device: AttachedDevice, val driver: LabelPrinterDriver) {
     /** Built from the device's USB address, so it is stable for as long as it stays plugged in. */
-    val id: String get() = "usb:${device.key}"
+    val id: String get() = idFor(device.key)
 
     /** What the printer calls itself, falling back to the driver's name. */
     val name: String get() = device.productName?.takeIf { it.isNotBlank() } ?: driver.displayName
+
+    companion object {
+        /** The [id] of the printer on the device [deviceKey], for a caller that knows only the device. */
+        fun idFor(deviceKey: String): String = "usb:$deviceKey"
+    }
 }
 
 /**
@@ -56,6 +61,15 @@ data class PrintResult(val status: String, val message: String? = null) {
 sealed interface Caller {
     /** OpenLabelPrint's own screen, printing its test label. Always allowed. */
     data object ThisApp : Caller
+
+    /**
+     * A job from Android's Print dialog. Always allowed: Android hands a job
+     * to a print service only after the user picked the printer and pressed
+     * Print, and asking again would be noise (coordinator, Sprint 124
+     * decision 1, 2026-11-11). It skips the allowed-apps check and nothing
+     * else, so the queue limit and every other status still apply.
+     */
+    data object SystemPrint : Caller
 
     /**
      * Another app, known by every package that shares its Linux uid, because

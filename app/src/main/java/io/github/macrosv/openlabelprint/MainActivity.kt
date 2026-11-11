@@ -6,9 +6,11 @@
 package io.github.macrosv.openlabelprint
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -21,8 +23,8 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * The app's one screen: the printer it can see, a Test print, and the apps
- * allowed to print, each with Remove.
+ * The app's one screen: the printer it can see, a Test print, a way to the
+ * system printing settings, and the apps allowed to print, each with Remove.
  *
  * It is also where a user lands when Android offers OpenLabelPrint for a
  * printer just plugged in, and where PROTOCOL.md sends a user whose app got
@@ -64,6 +66,18 @@ class MainActivity : Activity() {
             ).apply { topMargin = dp(8) },
         )
         testPrintResult = TextView(this).also { column.addView(it) }
+        column.addView(heading(R.string.main_system_print_heading).apply { setPadding(0, dp(24), 0, dp(8)) })
+        column.addView(TextView(this).apply { text = getString(R.string.main_system_print_detail) })
+        column.addView(
+            Button(this).apply {
+                text = getString(R.string.main_open_print_settings)
+                setOnClickListener { openPrintSettings() }
+            },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) },
+        )
         column.addView(heading(R.string.main_allowed_heading).apply { setPadding(0, dp(24), 0, dp(8)) })
         allowedList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(allowedList)
@@ -151,6 +165,21 @@ class MainActivity : Activity() {
                 }
                 if (!isFinishing) refresh()
             }
+        }
+    }
+
+    /**
+     * Android lists a newly installed print service as off until the user
+     * switches it on, and offers no way for the app to do it, so the screen
+     * takes the user there (coordinator, Sprint 124 decision 7, 2026-11-11).
+     */
+    private fun openPrintSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_PRINT_SETTINGS))
+        } catch (e: ActivityNotFoundException) {
+            // Some trimmed-down builds of Android have no printing settings;
+            // the general settings are the nearest place to look.
+            startActivity(Intent(Settings.ACTION_SETTINGS))
         }
     }
 

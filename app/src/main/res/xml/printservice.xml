@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GPL-2.0-or-later (see LICENSE at the repository root). -->
+<!-- Android's printing settings link here; MainActivity shows the printer and
+     its USB permission, which is all there is to set up. -->
+<print-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="io.github.macrosv.openlabelprint.MainActivity" />

@@ -21,6 +21,10 @@
     <string name="main_allowed_app">%1$s\n%2$s</string>
     <string name="main_remove">Remove</string>
 
+    <string name="main_system_print_heading">Use OpenLabelPrint from any app\'s Print menu</string>
+    <string name="main_system_print_detail">Switch on OpenLabelPrint in Android\'s printing settings. The label printer then appears in the Print dialog of Chrome, Files and other apps.</string>
+    <string name="main_open_print_settings">Open printing settings</string>
+
     <!-- 1: the asking app's name -->
     <string name="request_access_question">Allow %1$s to print without asking?</string>
     <string name="request_access_detail">%1$s will be able to print labels on your printer without showing a screen each time. You can remove it in OpenLabelPrint at any time.</string>

@@ -57,5 +57,21 @@
                 <action android:name="io.github.macrosv.openlabelprint.action.BIND_PRINT_SERVICE" />
             </intent-filter>
         </service>
+
+        <!-- The system print service (Sprint 124): any app's Print menu
+             reaches the printer once the user switches it on under Settings,
+             Printing. BIND_PRINT_SERVICE means only Android's print system can
+             bind it, so it needs no allow-once of its own (decision 1). -->
+        <service
+            android:name=".SystemPrintService"
+            android:exported="true"
+            android:permission="android.permission.BIND_PRINT_SERVICE">
+            <intent-filter>
+                <action android:name="android.printservice.PrintService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.printservice"
+                android:resource="@xml/printservice" />
+        </service>
     </application>
 </manifest>

@@ -1,0 +1,228 @@
+/*
+ * OpenLabelPrint
+ * Copyright (C) 2026 macrosv
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+package io.github.macrosv.openlabelprint.core
+
+import io.github.macrosv.openlabelprint.driver.UsbId
+import io.github.macrosv.openlabelprint.protocol.OpenLabelPrintContract.Status
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.Executor
+
+/**
+ * Sprint 124 decisions 1, 2, 5 and 6: a job from Android's Print dialog
+ * needs no allow-once, shares the bound service's queue, and fails or
+ * cancels the way the user is told.
+ */
+class SystemJobsTest {
+
+    private val driver = FakeDriver()
+    private val device = AttachedDevice("/dev/bus/usb/001/004", UsbId(0x1234, 0x0001), "LabelWriter 450")
+    private val transport = FakeTransport(listOf(device))
+    private val shop = Caller.OtherApp(listOf("com.example.shop"))
+
+    /** Nobody is allowed, so only a trusted caller can print. */
+    private fun engine(worker: Executor = Executor { it.run() }, allowed: Set<String> = emptySet()) =
+        PrintEngine(DriverRegistry(listOf(driver)), transport, AllowedApps(MemoryStore(allowed)), worker, pause = {})
+
+    /** Pages that record what was asked of them. */
+    private class FakePages(pages: List<LabelImage?>) : PageSource {
+        val sources = pages.map { FakeSource(it) }
+        var closes = 0
+        var countAsked = 0
+
+        override fun page(index: Int): ImageSource = sources[index]
+
+        override fun pageCount(): Int {
+            countAsked++
+            return sources.size
+        }
+
+        override fun close() {
+            closes++
+        }
+    }
+
+    private class RecordedEvents : SystemPrintJob.Events {
+        val seen = mutableListOf<String>()
+
+        override fun onStarted() {
+            seen += "started"
+        }
+
+        override fun onCompleted() {
+            seen += "completed"
+        }
+
+        override fun onFailed(reason: String) {
+            seen += "failed: $reason"
+        }
+    }
+
+    // --- The trusted caller on the shared queue (decisions 1 and 2) --------
+
+    /**
+     * The acceptance criterion: a system-path job is not refused as not
+     * allowed though no app is allowed, and it waits behind a bound-service
+     * job already on the queue rather than writing to USB beside it.
+     */
+    @Test
+    fun aSystemJobIsNotRefusedAndWaitsBehindABoundServiceJob() {
+        val worker = ManualExecutor()
+        val engine = engine(worker, allowed = setOf("com.example.shop"))
+
+        val bound = mutableListOf<PrintResult>()
+        engine.submit(shop, FakeSource(FakeImage(16, 3)), PrintOptions()) { bound += it }
+        val system = mutableListOf<PrintResult>()
+        engine.submit(Caller.SystemPrint, FakeSource(FakeImage(16, 5)), PrintOptions()) { system += it }
+
+        assertTrue("both wait on the one worker; neither was refused", bound.isEmpty() && system.isEmpty())
+        assertEquals(2, worker.pending.size)
+
+        worker.runNext()
+        assertEquals(listOf(Status.OK), bound.map { it.status })
+        assertTrue("the system job has not run while the bound job printed", system.isEmpty())
+        assertEquals("only the bound job's label so far", listOf(3), driver.encoded.map { it.first.height })
+
+        worker.runNext()
+        assertEquals(listOf(Status.OK), system.map { it.status })
+        assertEquals(listOf(3, 5), driver.encoded.map { it.first.height })
+    }
+
+    /** With no app on the allowed list at all, the system path still prints. */
+    @Test
+    fun aSystemJobNeedsNoAllowedApp() {
+        val results = mutableListOf<PrintResult>()
+        engine().submit(Caller.SystemPrint, FakeSource(FakeImage(16, 3)), PrintOptions()) { results += it }
+        assertEquals(listOf(Status.OK), results.map { it.status })
+    }
+
+    /** Trust skips only the allow-once check: a full queue still answers BUSY. */
+    @Test
+    fun aSystemJobStillMeetsTheQueueLimit() {
+        val worker = ManualExecutor()
+        val engine = engine(worker)
+        repeat(PrintEngine.MAX_JOBS) { engine.submit(Caller.ThisApp, FakeSource(FakeImage(16, 3)), PrintOptions()) {} }
+        val results = mutableListOf<PrintResult>()
+        engine.submit(Caller.SystemPrint, FakeSource(FakeImage(16, 3)), PrintOptions()) { results += it }
+        assertEquals(listOf(Status.BUSY), results.map { it.status })
+    }
+
+    // --- SystemPrintJob ----------------------------------------------------
+
+    /** Each page is one engine job carrying the job's copies, in order, and then the job completes. */
+    @Test
+    fun everyPagePrintsInOrderWithTheJobsCopies() {
+        val pages = FakePages(listOf(FakeImage(16, 3), FakeImage(16, 4)))
+        val events = RecordedEvents()
+        SystemPrintJob(engine(), PrintOptions(copies = 2), pages, events).start()
+
+        assertEquals(listOf("started", "completed"), events.seen)
+        assertEquals(listOf(3, 4), driver.encoded.map { it.first.height })
+        val labels = transport.connection.writes.filter { it[0] == 0x42.toByte() }.map { it[2].toInt() }
+        assertEquals("page 1 twice, then page 2 twice", listOf(3, 3, 4, 4), labels)
+        assertEquals("the document is closed once", 1, pages.closes)
+        assertTrue("every page is closed", pages.sources.all { it.closes == 1 })
+    }
+
+    /** A page that fails ends the job with the user's sentence, and later pages are never read. */
+    @Test
+    fun aFailedPageFailsTheJobWithAPlainSentence() {
+        transport.devices = emptyList()
+        val pages = FakePages(listOf(FakeImage(16, 3), FakeImage(16, 4)))
+        val events = RecordedEvents()
+        SystemPrintJob(engine(), PrintOptions(), pages, events).start()
+
+        assertEquals(listOf("started", "failed: No label printer is connected."), events.seen)
+        assertEquals(0, pages.sources[1].reads)
+        assertEquals(1, pages.closes)
+    }
+
+    /** A job cancelled while it waits in the queue is never read or printed, and reports nothing. */
+    @Test
+    fun aJobCancelledBeforeItStartsPrintsNothing() {
+        val worker = ManualExecutor()
+        val pages = FakePages(listOf(FakeImage(16, 3)))
+        val events = RecordedEvents()
+        val job = SystemPrintJob(engine(worker), PrintOptions(), pages, events)
+        job.start()
+
+        assertTrue("cancelling a waiting job succeeds", job.cancel())
+        worker.runAll()
+
+        assertEquals(0, pages.sources[0].reads)
+        assertTrue(transport.connection.writes.isEmpty())
+        assertTrue("Android was already told it is cancelled", events.seen.isEmpty())
+        assertEquals("but its document is still closed", 1, pages.closes)
+    }
+
+    /** Once the engine has started a job, cancelling is refused and the job prints to the end. */
+    @Test
+    fun aStartedJobRunsToTheEnd() {
+        val worker = ManualExecutor()
+        val pages = FakePages(listOf(FakeImage(16, 3), FakeImage(16, 4)))
+        val events = RecordedEvents()
+        val job = SystemPrintJob(engine(worker), PrintOptions(), pages, events)
+        job.start()
+        worker.runNext()
+
+        assertFalse("the first page has printed", job.cancel())
+        worker.runAll()
+        assertEquals(listOf("started", "completed"), events.seen)
+        assertEquals(listOf(3, 4), driver.encoded.map { it.first.height })
+    }
+
+    /** The engine refusing the first page at once (a full queue) fails the job before it starts. */
+    @Test
+    fun aFullQueueFailsTheJobAsBusy() {
+        val worker = ManualExecutor()
+        val engine = engine(worker)
+        repeat(PrintEngine.MAX_JOBS) { engine.submit(Caller.ThisApp, FakeSource(FakeImage(16, 3)), PrintOptions()) {} }
+        val events = RecordedEvents()
+        SystemPrintJob(engine, PrintOptions(), FakePages(listOf(FakeImage(16, 3))), events).start()
+        assertEquals(listOf("failed: The printer is busy with another job."), events.seen)
+    }
+
+    // --- Ids, the printer list and the sentences (decisions 5 and 6) ------
+
+    /** The local id names the driver and the device, and leads back to the engine's printer. */
+    @Test
+    fun aPrinterIdRoundTrips() {
+        val printer = Printer(device, driver)
+        val id = SystemPrinterId.of(printer)
+        assertEquals("fake@/dev/bus/usb/001/004", id.localId)
+        assertEquals(id, SystemPrinterId.parse(id.localId))
+        assertEquals(printer.id, id.enginePrinterId)
+    }
+
+    @Test
+    fun anIdThisAppDidNotMakeIsNotParsed() {
+        assertNull(SystemPrinterId.parse(null))
+        assertNull(SystemPrinterId.parse("no-separator"))
+        assertNull(SystemPrinterId.parse("@/dev/bus/usb/001/004"))
+        assertNull(SystemPrinterId.parse("fake@"))
+    }
+
+    /** Plugging and unplugging changes only the printers that came or went. */
+    @Test
+    fun theListChangesOnlyByWhatCameOrWent() {
+        val change = PrinterListChange.between(setOf("a", "b"), setOf("b", "c"))
+        assertEquals(PrinterListChange(removed = setOf("a"), added = setOf("c")), change)
+        assertTrue(PrinterListChange.between(setOf("a"), setOf("a")).isEmpty)
+    }
+
+    /** The four failures decision 6 names read as Lotkeeper's snackbar does; anything else names its status. */
+    @Test
+    fun failuresReadAsPlainSentences() {
+        assertEquals("No label printer is connected.", SystemJobFailure.reasonFor(Status.NO_PRINTER))
+        assertTrue(SystemJobFailure.reasonFor(Status.USB_PERMISSION_DENIED).startsWith("Android has not allowed"))
+        assertEquals("The printer reported an error.", SystemJobFailure.reasonFor(Status.PRINTER_ERROR))
+        assertEquals("The printer is busy with another job.", SystemJobFailure.reasonFor(Status.BUSY))
+        assertEquals("Printing through OpenLabelPrint failed (SOMETHING_NEW).", SystemJobFailure.reasonFor("SOMETHING_NEW"))
+    }
+}
