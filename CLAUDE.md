@@ -3,7 +3,7 @@
 ## The gate
 
 ```
-cd /media/shared/OpenLabelPrint && JAVA_HOME=/usr/lib/jvm/temurin-21-jdk ./gradlew test assembleDebug
+JAVA_HOME=/usr/lib/jvm/temurin-21-jdk ./gradlew test assembleDebug
 ```
 
 Add `--offline` to prove nothing is downloaded. The build must work from the
@@ -15,7 +15,7 @@ stop and ask rather than change a version. That is why:
   artifacts (the plugin markers are not cached);
 - tests use JUnit 4.13.2 and Hamcrest 1.3 from the Gradle distribution,
   through `project.extra["junit4"]` set in the root `build.gradle.kts`;
-- the placeholder app uses the platform `Activity`, not AndroidX.
+- the app uses the platform `Activity`, not AndroidX.
 
 ## protocol/ stands alone
 
