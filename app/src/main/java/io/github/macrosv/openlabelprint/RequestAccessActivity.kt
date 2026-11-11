@@ -9,9 +9,11 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 /**
@@ -94,7 +96,15 @@ class RequestAccessActivity : Activity() {
             }
         })
         root.addView(buttons)
-        setContentView(root)
+        // Scrolls, so the buttons stay reachable on a short screen or with
+        // large system text.
+        setContentView(ScrollView(this).apply { addView(root) })
+        // A dialog-themed activity wraps its content, and on the S30 tablet
+        // that came out a few characters wide, with Allow pushed off-screen
+        // (user, 2026-11-11). Give the window a real width: 90% of the
+        // screen, but no wider than reads comfortably.
+        val width = minOf((resources.displayMetrics.widthPixels * 0.9).toInt(), dp(480))
+        window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
