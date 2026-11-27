@@ -16,8 +16,9 @@ import java.util.concurrent.Executor
 
 /**
  * Sprint 124 decisions 1, 2, 5 and 6: a job from Android's Print dialog
- * needs no allow-once, shares the bound service's queue, and fails or
- * cancels the way the user is told.
+ * needs no allow-once, shares the bound service's queue, and fails the way
+ * the user is told; Sprint 142 decision 6: it cancels through the engine at
+ * every stage.
  */
 class SystemJobsTest {
 
@@ -61,6 +62,10 @@ class SystemJobsTest {
 
         override fun onFailed(reason: String) {
             seen += "failed: $reason"
+        }
+
+        override fun onCancelled() {
+            seen += "cancelled"
         }
     }
 
@@ -143,7 +148,10 @@ class SystemJobsTest {
         assertEquals(1, pages.closes)
     }
 
-    /** A job cancelled while it waits in the queue is never read or printed, and reports nothing. */
+    /**
+     * A job cancelled while it waits in the queue is never read or printed,
+     * and is reported cancelled, not failed (Sprint 142 decision 6).
+     */
     @Test
     fun aJobCancelledBeforeItStartsPrintsNothing() {
         val worker = ManualExecutor()
@@ -152,29 +160,72 @@ class SystemJobsTest {
         val job = SystemPrintJob(engine(worker), PrintOptions(), pages, events)
         job.start()
 
-        assertTrue("cancelling a waiting job succeeds", job.cancel())
+        assertEquals(CancelOutcome.REMOVED, job.cancel())
         worker.runAll()
 
         assertEquals(0, pages.sources[0].reads)
+        assertEquals("the page count is never asked of an unread document", 0, pages.countAsked)
         assertTrue(transport.connection.writes.isEmpty())
-        assertTrue("Android was already told it is cancelled", events.seen.isEmpty())
-        assertEquals("but its document is still closed", 1, pages.closes)
+        assertEquals(listOf("cancelled"), events.seen)
+        assertEquals("its document is closed", 1, pages.closes)
     }
 
-    /** Once the engine has started a job, cancelling is refused and the job prints to the end. */
+    /**
+     * A job already printing is cancelled through the engine too, and stops
+     * at the engine's next check: here, between the copies of its first page
+     * (Sprint 142 decision 6).
+     */
     @Test
-    fun aStartedJobRunsToTheEnd() {
+    fun aStartedJobStopsThroughTheEngine() {
         val worker = ManualExecutor()
         val pages = FakePages(listOf(FakeImage(16, 3), FakeImage(16, 4)))
         val events = RecordedEvents()
-        val job = SystemPrintJob(engine(worker), PrintOptions(), pages, events)
+        val job = SystemPrintJob(engine(worker), PrintOptions(copies = 2), pages, events)
+        val outcomes = mutableListOf<CancelOutcome>()
+        // Write 1 is the probe, write 2 the first copy.
+        transport.connection.afterWrite = { writes -> if (writes == 2) outcomes += job.cancel() }
         job.start()
-        worker.runNext()
-
-        assertFalse("the first page has printed", job.cancel())
         worker.runAll()
+
+        assertEquals(listOf(CancelOutcome.STOPPING), outcomes)
+        assertEquals(listOf("started", "cancelled"), events.seen)
+        assertEquals("the probe and one copy of page 1", 2, transport.connection.writes.size)
+        assertEquals("page 2 is never read", 0, pages.sources[1].reads)
+        assertEquals(1, pages.closes)
+    }
+
+    /** A cancel that arrives just as a page finishes stops the job before the next page. */
+    @Test
+    fun aCancelBetweenPagesStopsBeforeTheNextPage() {
+        val worker = ManualExecutor()
+        val pages = FakePages(listOf(FakeImage(16, 3), FakeImage(16, 4)))
+        val events = RecordedEvents()
+        val engine = engine(worker)
+        val job = SystemPrintJob(engine, PrintOptions(), pages, events)
+        job.start()
+        // Page 1 has printed and answered; the job is cancelled from another
+        // thread before its result reached the job, so the engine has
+        // nothing left to stop.
+        val pageOne = worker.pending.removeFirst()
+        val outcomes = mutableListOf<CancelOutcome>()
+        transport.connection.afterWrite = { writes -> if (writes == 2) outcomes += job.cancel() }
+        pageOne.run()
+        worker.runAll()
+
+        assertEquals("page 1 had no check left after its last chunk", listOf(CancelOutcome.STOPPING), outcomes)
+        assertEquals(listOf("started", "cancelled"), events.seen)
+        assertEquals("page 2 is never read", 0, pages.sources[1].reads)
+        assertEquals(listOf(3), driver.encoded.map { it.first.height })
+    }
+
+    /** A job that has finished cannot be cancelled. */
+    @Test
+    fun aFinishedJobIsAlreadyFinished() {
+        val events = RecordedEvents()
+        val job = SystemPrintJob(engine(), PrintOptions(), FakePages(listOf(FakeImage(16, 3))), events)
+        job.start()
+        assertEquals(CancelOutcome.ALREADY_FINISHED, job.cancel())
         assertEquals(listOf("started", "completed"), events.seen)
-        assertEquals(listOf(3, 4), driver.encoded.map { it.first.height })
     }
 
     /** The engine refusing the first page at once (a full queue) fails the job before it starts. */

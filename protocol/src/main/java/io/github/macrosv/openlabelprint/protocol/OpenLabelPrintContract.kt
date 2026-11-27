@@ -253,6 +253,20 @@ object OpenLabelPrintContract {
          */
         const val BUSY: String = "BUSY"
 
+        /**
+         * The job was cancelled in OpenLabelPrint, from its list of print
+         * jobs or from Android's print notification, before it finished. A
+         * job cancelled while it waited printed nothing; one cancelled while
+         * printing stops between chunks and may have printed part of a
+         * label. [ResultKeys.MESSAGE] says which. The user asked for it, so a
+         * client need not offer a retry, though it may.
+         *
+         * Added within version 1 by accretion: a client that predates it
+         * treats it, like any status it does not know, as a failure
+         * (coordinator, Sprint 142 decision 3, 2026-11-27).
+         */
+        const val CANCELLED: String = "CANCELLED"
+
         /** Every status protocol version 1 defines, for recognising a known one. */
         val ALL: List<String> = listOf(
             OK,
@@ -262,6 +276,7 @@ object OpenLabelPrintContract {
             BAD_IMAGE,
             PRINTER_ERROR,
             BUSY,
+            CANCELLED,
         )
     }
 }

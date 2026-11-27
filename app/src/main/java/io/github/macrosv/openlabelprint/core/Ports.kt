@@ -33,6 +33,9 @@ sealed interface OpenResult {
 
     /** The device vanished, or has no bulk OUT endpoint, or could not be claimed. */
     data class Failed(val reason: String) : OpenResult
+
+    /** The job was cancelled while the transport waited for the user to answer the permission prompt. */
+    data object Cancelled : OpenResult
 }
 
 /** Reaches printers over some bus; production is USB. */
@@ -44,13 +47,23 @@ interface PrinterTransport {
      * Opens [device] for writing, asking Android's USB permission first when
      * it has not been granted. May block until the user answers, so it is
      * only called on the print worker.
+     *
+     * [signal] belongs to the job doing the opening. The transport tells it
+     * when it starts waiting on the permission prompt, gives up that wait
+     * with [OpenResult.Cancelled] once the job is cancelled, and hands it to
+     * the connection, which checks it between chunks (Sprint 142 decision 2).
      */
-    fun open(device: AttachedDevice): OpenResult
+    fun open(device: AttachedDevice, signal: JobSignal): OpenResult
 }
 
 /** An open channel to one printer. */
 interface PrinterConnection : Closeable {
-    /** Writes all of [bytes]. @throws IOException if the transfer fails part-way. */
+    /**
+     * Writes all of [bytes], checking the job's [JobSignal] between chunks.
+     *
+     * @throws JobCancelledException if the job is cancelled part-way.
+     * @throws IOException if the transfer fails part-way.
+     */
     @Throws(IOException::class)
     fun send(bytes: ByteArray)
 }

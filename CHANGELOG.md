@@ -15,3 +15,8 @@ The first release.
 - Every row of an image prints, blank rows at the bottom included, so the
   sending app chooses its margins.
 - One job queue for both routes.
+- **Print jobs** on the main screen: the job printing now and those waiting
+  behind it, each with **Cancel**. Cancel works at every stage, a job stuck
+  on Android's USB permission prompt or on a printer that stopped taking
+  data included, and so does cancelling from Android's print notification.
+  A cancelled job answers the status `CANCELLED`.

@@ -37,8 +37,8 @@ class OpenLabelPrintContractTest {
     fun everyStatusIsDistinct() {
         val statuses = stringConstants(OpenLabelPrintContract.Status::class.java)
         org.junit.Assert.assertEquals(
-            "the seven statuses of protocol version 1 are all declared",
-            setOf("OK", "NOT_ALLOWED", "NO_PRINTER", "USB_PERMISSION_DENIED", "BAD_IMAGE", "PRINTER_ERROR", "BUSY"),
+            "the eight statuses of protocol version 1 are all declared",
+            setOf("OK", "NOT_ALLOWED", "NO_PRINTER", "USB_PERMISSION_DENIED", "BAD_IMAGE", "PRINTER_ERROR", "BUSY", "CANCELLED"),
             statuses.keys,
         )
         org.junit.Assert.assertEquals(

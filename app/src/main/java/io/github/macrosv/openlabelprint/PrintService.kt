@@ -7,6 +7,7 @@ package io.github.macrosv.openlabelprint
 
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.Bundle
 import android.os.IBinder
@@ -45,13 +46,27 @@ class PrintService : Service() {
             // A missing descriptor still goes through the engine, so that an
             // app not yet allowed hears NOT_ALLOWED first, as it always does.
             val image = png?.let(::PngImageSource) ?: NoImage
-            openLabelPrint.engine.submit(Caller.OtherApp(packages), image, printOptionsOf(options)) { result ->
+            openLabelPrint.engine.submit(Caller.OtherApp(packages), image, printOptionsOf(options), labelOf(packages)) { result ->
                 deliver(callback, resultBundle(result))
             }
         }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
+
+    /**
+     * The name the job list shows for the calling app, such as "Lotkeeper"
+     * (Sprint 142 decision 1), or its package when Android will not say.
+     * `null` lets the engine fall back for a uid with no package.
+     */
+    private fun labelOf(packages: List<String>): String? {
+        val first = packages.firstOrNull() ?: return null
+        return try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(first, 0)).toString()
+        } catch (e: PackageManager.NameNotFoundException) {
+            first
+        }
+    }
 
     private fun deliver(callback: IPrintCallback?, result: Bundle) {
         try {

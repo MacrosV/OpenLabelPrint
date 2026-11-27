@@ -176,7 +176,30 @@ binder thread:
 | `BAD_IMAGE` | not a decodable PNG, empty, or wider than `printableWidthDots` | no | a bug in the client; retrying will not help |
 | `PRINTER_ERROR` | the printer or the transfer failed part-way | perhaps partly | show `message`; the user decides whether to retry |
 | `BUSY` | the printer is busy with another job | no | retry later |
+| `CANCELLED` | the user cancelled the job in OpenLabelPrint | perhaps partly | tell the user; they may print again |
 | anything else | a status from a later version | treat as failure | offer the system print dialog |
+
+#### When a job answers `CANCELLED`
+
+OpenLabelPrint lists the job printing now and the jobs waiting behind it,
+each with **Cancel**, and Android's print notification can cancel a job
+too. A cancelled job answers `CANCELLED`, exactly once, like any other
+result:
+
+- **while it waited** behind another job: at once, and nothing was printed;
+- **while it looked for the printer**: before its next look, within a
+  second, and nothing was printed;
+- **while it waited for Android's USB permission prompt**: within about a
+  quarter of a second, and nothing was printed. The prompt may stay on
+  screen; Android offers no way to withdraw it;
+- **while it printed**: before its next copy, or before its next USB chunk.
+  A chunk already handed to Android finishes or times out first, which
+  takes at most 5 seconds when the printer has stopped taking data. **Part
+  of a label may have printed.** The next job starts clean.
+
+`message` says which of these happened. A client that predates `CANCELLED`
+treats it as an unknown status, that is, as a failure, which is still
+right.
 
 ### 8. Ask once to be allowed
 
@@ -222,4 +245,4 @@ These rules let either side be upgraded without the other.
 
 | Version | Changes |
 |---------|---------|
-| 1 | The first version: `protocolVersion`, `listPrinters`, `print`, the seven statuses and the access request. |
+| 1 | The first version: `protocolVersion`, `listPrinters`, `print`, the statuses and the access request. `CANCELLED` was added to it before release, by accretion; a client that does not know it treats it as a failure. |

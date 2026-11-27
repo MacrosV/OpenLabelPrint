@@ -7,7 +7,6 @@ package io.github.macrosv.openlabelprint.core
 
 import io.github.macrosv.openlabelprint.protocol.OpenLabelPrintContract.Status
 import java.io.Closeable
-import java.util.concurrent.atomic.AtomicReference
 
 // The decisions behind Android's system print path, kept free of Android so
 // they run as JVM tests; SystemPrintService only adapts them.
@@ -93,9 +92,10 @@ interface PageSource : Closeable {
  * a long document never fills the engine's queue on its own. The first page
  * that fails ends the job.
  *
- * A job can be cancelled until the engine starts on its first page; after
- * that it runs to the end, so a label is never cut off half-fed
- * (decision 6).
+ * A job can be cancelled at every stage, through the engine, as the job list
+ * cancels one (coordinator, Sprint 142 decision 6, 2026-11-27). A page that
+ * answers CANCELLED ends the job as cancelled, not failed, and a cancel that
+ * arrives between two pages stops it before the next one.
  *
  * [events] are called on whatever thread the engine answers on.
  */
@@ -104,47 +104,68 @@ class SystemPrintJob(
     private val options: PrintOptions,
     private val pages: PageSource,
     private val events: Events,
+    /** What the engine's job list shows as the job's source. */
+    private val source: String? = null,
 ) {
     /** What the job came to, for the adapter to tell Android. */
     interface Events {
-        /** The engine has begun the first page; the job can no longer be cancelled. */
+        /** The engine has begun the first page. */
         fun onStarted()
 
         fun onCompleted()
 
         /** [reason] is a sentence for the user, from [SystemJobFailure]. */
         fun onFailed(reason: String)
+
+        /** The job was cancelled, whether it had started or not. */
+        fun onCancelled()
     }
 
-    private enum class State { WAITING, STARTED, CANCELLED, FINISHED }
+    private val lock = Any()
 
-    private val state = AtomicReference(State.WAITING)
+    /** The engine's id for the page now queued or printing; guarded by [lock]. */
+    private var currentJobId: Long? = null
+
+    /** The highest page index the engine has answered for; guarded by [lock]. */
+    private var lastAnswered = -1
+    private var cancelRequested = false
+    private var finished = false
 
     /** Hands the first page to the engine. Call once. */
     fun start() = submit(0)
 
     /**
-     * Cancels the job if the engine has not started on it, and says whether
-     * it did. A cancelled job reports nothing more through [events].
+     * Cancels the job at whatever stage it has reached. [events] hear
+     * [Events.onCancelled] when it has stopped: at once for a job still
+     * waiting, at the engine's next check for one printing.
      */
-    fun cancel(): Boolean = state.compareAndSet(State.WAITING, State.CANCELLED)
-
-    private fun submit(index: Int) {
-        engine.submit(Caller.SystemPrint, startGuarded(index, pages.page(index)), options) { result ->
-            onPageResult(index, result)
+    fun cancel(): CancelOutcome {
+        val id = synchronized(lock) {
+            if (finished) return CancelOutcome.ALREADY_FINISHED
+            cancelRequested = true
+            currentJobId
         }
+        val outcome = id?.let(engine::cancel) ?: CancelOutcome.ALREADY_FINISHED
+        // The page had just finished and the next one is not yet queued; the
+        // flag stops the job before it is.
+        return if (outcome == CancelOutcome.ALREADY_FINISHED) CancelOutcome.STOPPING else outcome
     }
 
-    /**
-     * Page 0's read is where the engine starts the job, so that is where the
-     * job stops being cancellable; a cancelled job's page reads as nothing
-     * and its result is ignored.
-     */
-    private fun startGuarded(index: Int, page: ImageSource): ImageSource {
+    private fun submit(index: Int) {
+        val id = engine.submit(Caller.SystemPrint, startReporting(index, pages.page(index)), options, source) { result ->
+            onPageResult(index, result)
+        }
+        // With an engine that answers before submit returns, the page may
+        // already be done, or later pages queued; only a page still
+        // outstanding is the one a cancel must reach.
+        synchronized(lock) { if (lastAnswered < index) currentJobId = id }
+    }
+
+    /** Page 0's read is where the engine starts the job, which Android is told. */
+    private fun startReporting(index: Int, page: ImageSource): ImageSource {
         if (index > 0) return page
         return object : ImageSource {
             override fun read(): LabelImage? {
-                if (!state.compareAndSet(State.WAITING, State.STARTED)) return null
                 events.onStarted()
                 return page.read()
             }
@@ -154,19 +175,23 @@ class SystemPrintJob(
     }
 
     private fun onPageResult(index: Int, result: PrintResult) {
-        if (state.get() == State.CANCELLED) {
-            pages.close()
-            return
+        val cancelled = synchronized(lock) {
+            lastAnswered = index
+            currentJobId = null
+            cancelRequested
         }
+        // pageCount is asked only after an OK page, so page 0 has been read.
         when {
+            result.status == Status.CANCELLED -> finish { events.onCancelled() }
             !result.isOk -> finish { events.onFailed(SystemJobFailure.reasonFor(result.status)) }
-            index + 1 < pages.pageCount() -> submit(index + 1)
-            else -> finish { events.onCompleted() }
+            index + 1 >= pages.pageCount() -> finish { events.onCompleted() }
+            cancelled -> finish { events.onCancelled() }
+            else -> submit(index + 1)
         }
     }
 
     private fun finish(report: () -> Unit) {
-        state.set(State.FINISHED)
+        synchronized(lock) { finished = true }
         pages.close()
         report()
     }

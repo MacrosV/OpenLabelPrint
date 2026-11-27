@@ -21,6 +21,23 @@
     <string name="main_allowed_app">%1$s\n%2$s</string>
     <string name="main_remove">Remove</string>
 
+    <string name="main_jobs_heading">Print jobs</string>
+    <string name="main_no_jobs">No jobs</string>
+    <!-- 1: where the job came from, 2: its name, 3: its stage, 4: seconds since it was accepted -->
+    <string name="main_job_line">%1$s · %2$s\n%3$s · %4$d s</string>
+    <string name="main_job_unnamed">(no name)</string>
+    <string name="main_job_waiting">Waiting</string>
+    <string name="main_job_finding_printer">Finding the printer</string>
+    <string name="main_job_waiting_for_permission">Waiting for USB permission</string>
+    <string name="main_job_printing">Printing</string>
+    <string name="main_job_cancel">Cancel</string>
+    <string name="main_job_stop_question">Stop this job? A label may be left part-printed.</string>
+    <string name="main_job_stop">Stop</string>
+    <string name="main_job_keep">Keep printing</string>
+    <!-- Where a job came from, in the job list -->
+    <string name="job_source_test_print">Test print</string>
+    <string name="job_source_print_menu">Print menu</string>
+
     <string name="main_system_print_heading">Use OpenLabelPrint from any app\'s Print menu</string>
     <string name="main_system_print_detail">Switch on OpenLabelPrint in Android\'s printing settings. The label printer then appears in the Print dialog of Chrome, Files and other apps.</string>
     <string name="main_open_print_settings">Open printing settings</string>

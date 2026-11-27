@@ -77,3 +77,37 @@ sealed interface Caller {
      */
     data class OtherApp(val packages: List<String>) : Caller
 }
+
+/** Where an accepted job has got to, as the job list shows it (Sprint 142 decision 1). */
+enum class JobStage {
+    /** Queued behind another job. Cancelling it removes it at once. */
+    WAITING,
+
+    /** Reading its picture and looking for the printer. */
+    FINDING_PRINTER,
+
+    /** Held on Android's USB permission prompt until the user answers it. */
+    WAITING_FOR_USB_PERMISSION,
+
+    /** Sending bytes to the printer. Cancelling it may leave a label part-printed. */
+    PRINTING,
+}
+
+/**
+ * One job the engine has accepted and not finished, as [PrintEngine.jobs]
+ * snapshots it. It is all the screen knows of a job, so the engine needs
+ * nothing from Android to show one (Sprint 142 decision 1).
+ */
+data class PrintJobInfo(
+    /** What [PrintEngine.cancel] takes. Unique for the life of the process. */
+    val id: Long,
+    /** Who sent it: an app's label, "Print menu" or "Test print". */
+    val source: String,
+    /** The client's job name, or `null` when it gave none. */
+    val name: String?,
+    /** When the engine accepted it, on the engine's clock. */
+    val acceptedAtMillis: Long,
+    /** How long it had been in the engine when the snapshot was taken. */
+    val elapsedMillis: Long,
+    val stage: JobStage,
+)

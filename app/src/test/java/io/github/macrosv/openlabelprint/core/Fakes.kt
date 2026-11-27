@@ -43,6 +43,9 @@ class FakeDriver(
 /** A bus holding whatever devices a test plugs in, recording every byte written. */
 class FakeTransport(var devices: List<AttachedDevice> = emptyList()) : PrinterTransport {
     var openResult: (AttachedDevice) -> OpenResult = { OpenResult.Opened(connection) }
+
+    /** When set, replaces [openResult] for a test that needs the job's signal. */
+    var openWithSignal: ((AttachedDevice, JobSignal) -> OpenResult)? = null
     val connection = FakeConnection()
     var looks = 0
 
@@ -51,7 +54,8 @@ class FakeTransport(var devices: List<AttachedDevice> = emptyList()) : PrinterTr
         return devices
     }
 
-    override fun open(device: AttachedDevice): OpenResult = openResult(device)
+    override fun open(device: AttachedDevice, signal: JobSignal): OpenResult =
+        openWithSignal?.invoke(device, signal) ?: openResult(device)
 }
 
 class FakeConnection : PrinterConnection {
@@ -59,9 +63,13 @@ class FakeConnection : PrinterConnection {
     var failOnWrite: Int? = null
     var closed = false
 
+    /** Runs after each write, so a test can cancel the job between copies. */
+    var afterWrite: (Int) -> Unit = {}
+
     override fun send(bytes: ByteArray) {
         if (failOnWrite == writes.size) throw IOException("the printer stopped answering")
         writes += bytes
+        afterWrite(writes.size)
     }
 
     override fun close() {
@@ -116,4 +124,19 @@ class MemoryStore(initial: Set<String> = emptySet()) : StringSetStore {
     override fun write(values: Set<String>) {
         this.values = values
     }
+}
+
+/** A job signal a test cancels by hand. */
+class FlagSignal : JobSignal {
+    override var isCancelled: Boolean = false
+    var permissionWaits = 0
+
+    override fun waitingForPermission() {
+        permissionWaits++
+    }
+}
+
+/** A clock a test moves by hand. */
+class FakeClock(var now: Long = 1_000) : () -> Long {
+    override fun invoke(): Long = now
 }

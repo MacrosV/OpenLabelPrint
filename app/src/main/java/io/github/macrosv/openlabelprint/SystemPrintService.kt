@@ -15,6 +15,7 @@ import android.print.PrinterInfo
 import android.printservice.PrintJob
 import android.printservice.PrinterDiscoverySession
 import android.util.Log
+import io.github.macrosv.openlabelprint.core.CancelOutcome
 import io.github.macrosv.openlabelprint.core.LabelSizes
 import io.github.macrosv.openlabelprint.core.PrintOptions
 import io.github.macrosv.openlabelprint.core.Printer
@@ -88,21 +89,30 @@ class SystemPrintService : android.printservice.PrintService() {
                     running.remove(jobId)
                     if (printJob.isQueued || printJob.isStarted || printJob.isBlocked) printJob.fail(reason)
                 }
+
+                // Cancelled is not failed: the user asked for it (Sprint 142 decision 6).
+                override fun onCancelled() = onMain {
+                    running.remove(jobId)
+                    if (printJob.isQueued || printJob.isStarted || printJob.isBlocked) printJob.cancel()
+                }
             },
+            source = getString(R.string.job_source_print_menu),
         )
         running[jobId] = job
         job.start()
     }
 
-    /** Cancels a job still waiting for the printer; one already printing runs to the end (decision 6). */
+    /**
+     * Cancels the job through the engine at whatever stage it has reached, as
+     * the job list does (coordinator, Sprint 142 decision 6, 2026-11-27). The
+     * job's [SystemPrintJob.Events.onCancelled] tells Android once it has
+     * stopped.
+     */
     override fun onRequestCancelPrintJob(printJob: PrintJob) {
         val job = running[printJob.id] ?: return
-        if (job.cancel()) {
-            running.remove(printJob.id)
-            printJob.cancel()
-        } else {
-            Log.i(TAG, "job ${printJob.info.label} is already printing and will finish")
-        }
+        val outcome = job.cancel()
+        Log.i(TAG, "cancel of ${printJob.info.label}: $outcome")
+        if (outcome == CancelOutcome.ALREADY_FINISHED) running.remove(printJob.id)
     }
 
     private fun onMain(action: () -> Unit) {

@@ -19,11 +19,14 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.util.Log
 import io.github.macrosv.openlabelprint.core.AttachedDevice
+import io.github.macrosv.openlabelprint.core.JobSignal
 import io.github.macrosv.openlabelprint.core.OpenResult
+import io.github.macrosv.openlabelprint.core.PermissionWait
 import io.github.macrosv.openlabelprint.core.PrinterConnection
 import io.github.macrosv.openlabelprint.core.PrinterTransport
+import io.github.macrosv.openlabelprint.core.awaitPermissionAnswer
+import io.github.macrosv.openlabelprint.core.sendInChunks
 import io.github.macrosv.openlabelprint.driver.UsbId
-import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -49,7 +52,7 @@ class UsbPrinterTransport(context: Context) : PrinterTransport {
          * dialog. Long enough to read it; short enough that a dialog nobody
          * sees (the phone in a pocket) does not hold the queue for ever.
          */
-        private const val PERMISSION_WAIT_SECONDS = 60L
+        private const val PERMISSION_WAIT_MS = 60_000L
     }
 
     private val context = context.applicationContext
@@ -65,10 +68,17 @@ class UsbPrinterTransport(context: Context) : PrinterTransport {
     fun hasPermission(device: AttachedDevice): Boolean =
         find(device)?.let(usbManager::hasPermission) ?: false
 
-    override fun open(device: AttachedDevice): OpenResult {
+    override fun open(device: AttachedDevice, signal: JobSignal): OpenResult {
         val usbDevice = find(device) ?: return OpenResult.Failed("${device.key} is no longer attached")
-        if (!requestPermission(usbDevice)) return OpenResult.PermissionDenied
-        return openConnection(usbDevice)
+        if (!usbManager.hasPermission(usbDevice)) {
+            signal.waitingForPermission()
+            when (requestPermission(usbDevice, signal)) {
+                true -> Unit
+                false -> return OpenResult.PermissionDenied
+                null -> return OpenResult.Cancelled
+            }
+        }
+        return openConnection(usbDevice, signal)
     }
 
     /**
@@ -78,11 +88,17 @@ class UsbPrinterTransport(context: Context) : PrinterTransport {
      * USB_PERMISSION_DENIED (PROTOCOL.md).
      */
     fun requestPermission(device: AttachedDevice): Boolean =
-        find(device)?.let(::requestPermission) ?: false
+        find(device)?.let { requestPermission(it, JobSignal.NONE) } ?: false
 
     private fun find(device: AttachedDevice): UsbDevice? = usbManager.deviceList[device.key]
 
-    private fun requestPermission(device: UsbDevice): Boolean {
+    /**
+     * True when granted, false when refused or unanswered, and `null` when
+     * [signal]'s job was cancelled while the prompt was showing. The prompt
+     * itself stays up: Android offers no way to withdraw it, and its answer
+     * then goes to a receiver that is already gone.
+     */
+    private fun requestPermission(device: UsbDevice, signal: JobSignal): Boolean? {
         if (usbManager.hasPermission(device)) return true
 
         val answered = CountDownLatch(1)
@@ -111,8 +127,13 @@ class UsbPrinterTransport(context: Context) : PrinterTransport {
             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
             val intent = Intent(permissionAction).setPackage(context.packageName)
             usbManager.requestPermission(device, PendingIntent.getBroadcast(context, 0, intent, flags))
-            if (!answered.await(PERMISSION_WAIT_SECONDS, TimeUnit.SECONDS)) {
-                Log.w(TAG, "nobody answered the USB permission dialog for ${device.deviceName}")
+            when (awaitPermissionAnswer(signal, PERMISSION_WAIT_MS) { answered.await(it, TimeUnit.MILLISECONDS) }) {
+                PermissionWait.ANSWERED -> Unit
+                PermissionWait.TIMED_OUT -> Log.w(TAG, "nobody answered the USB permission dialog for ${device.deviceName}")
+                PermissionWait.CANCELLED -> {
+                    Log.i(TAG, "the job waiting on USB permission for ${device.deviceName} was cancelled")
+                    return null
+                }
             }
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -129,7 +150,7 @@ class UsbPrinterTransport(context: Context) : PrinterTransport {
      * a printer whose print interface is not first from failing for no
      * reason.
      */
-    private fun openConnection(device: UsbDevice): OpenResult {
+    private fun openConnection(device: UsbDevice, signal: JobSignal): OpenResult {
         val (intf, endpoint) = (0 until device.interfaceCount)
             .asSequence()
             .map { device.getInterface(it) }
@@ -144,7 +165,7 @@ class UsbPrinterTransport(context: Context) : PrinterTransport {
             return OpenResult.Failed("could not claim interface ${intf.id} of ${device.deviceName}")
         }
         Log.d(TAG, "opened ${device.deviceName}: bulk OUT 0x${endpoint.address.toString(16)}, max packet ${endpoint.maxPacketSize}")
-        return OpenResult.Opened(UsbPrinterConnection(conn, intf, endpoint))
+        return OpenResult.Opened(UsbPrinterConnection(conn, intf, endpoint, signal))
     }
 
     private fun bulkOut(intf: UsbInterface): UsbEndpoint? =
@@ -156,19 +177,13 @@ class UsbPrinterTransport(context: Context) : PrinterTransport {
         private val connection: UsbDeviceConnection,
         private val intf: UsbInterface,
         private val endpoint: UsbEndpoint,
+        private val signal: JobSignal,
     ) : PrinterConnection {
 
-        override fun send(bytes: ByteArray) {
-            val chunkSize = endpoint.maxPacketSize.coerceAtLeast(64)
-            var offset = 0
-            while (offset < bytes.size) {
-                val length = minOf(chunkSize, bytes.size - offset)
-                val chunk = bytes.copyOfRange(offset, offset + length)
-                val transferred = connection.bulkTransfer(endpoint, chunk, chunk.size, TRANSFER_TIMEOUT_MS)
-                if (transferred < 0) throw IOException("bulk transfer failed at byte $offset of ${bytes.size}")
-                offset += transferred
+        override fun send(bytes: ByteArray) =
+            sendInChunks(bytes, endpoint.maxPacketSize.coerceAtLeast(64), signal) { chunk ->
+                connection.bulkTransfer(endpoint, chunk, chunk.size, TRANSFER_TIMEOUT_MS)
             }
-        }
 
         override fun close() {
             connection.releaseInterface(intf)
