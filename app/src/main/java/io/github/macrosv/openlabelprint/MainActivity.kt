@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -281,7 +282,8 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setMessage(R.string.main_job_stop_question)
             .setPositiveButton(R.string.main_job_stop) { _, _ ->
-                openLabelPrint.engine.cancel(id)
+                // Logged so a tablet check can tell from logcat which cancel ran and what it did.
+                Log.i(TAG, "job list cancel of job $id: ${openLabelPrint.engine.cancel(id)}")
                 showJobs()
             }
             .setNegativeButton(R.string.main_job_keep, null)
@@ -334,5 +336,6 @@ class MainActivity : Activity() {
 
     private companion object {
         const val JOB_REFRESH_MS = 1_000L
+        const val TAG = "OpenLabelPrint"
     }
 }

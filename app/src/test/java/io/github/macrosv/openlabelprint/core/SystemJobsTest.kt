@@ -218,6 +218,32 @@ class SystemJobsTest {
         assertEquals(listOf(3), driver.encoded.map { it.first.height })
     }
 
+    /**
+     * The job list's cancel names whichever page was printing when the user
+     * pressed it, and that page has usually ended by the time they confirm;
+     * the cancel must still stop the rest of the document (tablet check,
+     * 2026-12-07).
+     */
+    @Test
+    fun cancellingAPageThatHasEndedStopsTheRestOfTheDocument() {
+        val worker = ManualExecutor()
+        val pages = FakePages(listOf(FakeImage(16, 3), FakeImage(16, 4), FakeImage(16, 5)))
+        val events = RecordedEvents()
+        val engine = engine(worker)
+        SystemPrintJob(engine, PrintOptions(), pages, events).start()
+        val pageOneId = engine.jobs().single().id
+        worker.pending.removeFirst().run()
+
+        assertEquals("page 2 waits in the queue", 1, engine.jobs().size)
+        assertEquals(CancelOutcome.REMOVED, engine.cancel(pageOneId))
+        worker.runAll()
+
+        assertEquals(listOf("started", "cancelled"), events.seen)
+        assertEquals("pages 2 and 3 are never read", listOf(0, 0), pages.sources.drop(1).map { it.reads })
+        assertEquals(listOf(3), driver.encoded.map { it.first.height })
+        assertEquals("the finished job no longer answers for its pages", CancelOutcome.ALREADY_FINISHED, engine.cancel(pageOneId))
+    }
+
     /** A job that has finished cannot be cancelled. */
     @Test
     fun aFinishedJobIsAlreadyFinished() {

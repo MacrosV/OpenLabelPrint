@@ -121,6 +121,9 @@ class PrintEngine(
     private val accepted = ArrayList<Job>()
     private var nextId = 1L
 
+    /** The group each grouped job belongs to, until [release]; guarded by [lock]. */
+    private val groups = HashMap<Long, CancelGroup>()
+
     /** The attached printers that some driver handles, in the order the bus lists them. */
     fun printers(): List<Printer> =
         transport.attachedDevices().mapNotNull { device ->
@@ -142,6 +145,8 @@ class PrintEngine(
      *
      * @param source who the job list says sent it; [defaultSourceFor] the
      *   caller when absent.
+     * @param group what a [cancel] of this job stops instead of the job
+     *   alone; kept even after the job ends, until the group is [release]d.
      * @return the job's id for [cancel], or `null` when it was refused at once.
      */
     fun submit(
@@ -149,6 +154,7 @@ class PrintEngine(
         image: ImageSource,
         options: PrintOptions,
         source: String? = null,
+        group: CancelGroup? = null,
         onResult: (PrintResult) -> Unit,
     ): Long? {
         val reply = replyOnce(options, onResult)
@@ -162,7 +168,10 @@ class PrintEngine(
             if (accepted.size >= MAX_JOBS) {
                 null
             } else {
-                Job(nextId++, source ?: defaultSourceFor(caller), options, image, reply).also { accepted += it }
+                Job(nextId++, source ?: defaultSourceFor(caller), options, image, reply).also {
+                    accepted += it
+                    if (group != null) groups[it.id] = group
+                }
             }
         }
         if (job == null) {
@@ -173,7 +182,10 @@ class PrintEngine(
         try {
             worker.execute { runJob(job) }
         } catch (e: RejectedExecutionException) {
-            synchronized(lock) { accepted -= job }
+            synchronized(lock) {
+                accepted -= job
+                groups -= job.id
+            }
             image.closeQuietly()
             reply(PrintResult(Status.PRINTER_ERROR, "the print worker has stopped"))
             return null
@@ -183,10 +195,23 @@ class PrintEngine(
 
     /**
      * Cancels the job [id] at whatever stage it has reached (Sprint 142
-     * decision 2). A waiting job answers CANCELLED before this returns; a
-     * running one answers when it reaches its next check.
+     * decision 2), or, when it was submitted with a [CancelGroup], the whole
+     * group, even if this job of it has already ended. A waiting job answers
+     * CANCELLED before this returns; a running one answers when it reaches
+     * its next check.
      */
     fun cancel(id: Long): CancelOutcome {
+        val group = synchronized(lock) { groups[id] }
+        return group?.cancel() ?: cancelOne(id)
+    }
+
+    /** Forgets [group], once nothing of it is left to cancel. */
+    fun release(group: CancelGroup) {
+        synchronized(lock) { groups.values.removeAll { it === group } }
+    }
+
+    /** Cancels the job [id] alone, as a [CancelGroup] does for its running member. */
+    fun cancelOne(id: Long): CancelOutcome {
         val removed = synchronized(lock) {
             val job = accepted.firstOrNull { it.id == id } ?: return CancelOutcome.ALREADY_FINISHED
             if (job.stage != JobStage.WAITING) {

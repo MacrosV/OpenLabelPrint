@@ -46,6 +46,18 @@ interface JobSignal {
  */
 class JobCancelledException : IOException("the job was cancelled")
 
+/**
+ * Several engine jobs that a cancel stops together, such as the pages of one
+ * document from the Print menu. Each page is its own engine job and finishes
+ * in seconds, so a cancel confirmed from the job list usually names a page
+ * that has just ended; without the group it would stop nothing while the
+ * rest of the document printed (tablet check, 2026-12-07).
+ */
+fun interface CancelGroup {
+    /** Stops every job of the group, the one running and those not yet submitted. */
+    fun cancel(): CancelOutcome
+}
+
 /** What [PrintEngine.cancel] did (Sprint 142 decision 2). */
 enum class CancelOutcome {
     /** The job was waiting, so it never runs. It has answered CANCELLED already. */

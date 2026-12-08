@@ -95,7 +95,9 @@ interface PageSource : Closeable {
  * A job can be cancelled at every stage, through the engine, as the job list
  * cancels one (coordinator, Sprint 142 decision 6, 2026-11-27). A page that
  * answers CANCELLED ends the job as cancelled, not failed, and a cancel that
- * arrives between two pages stops it before the next one.
+ * arrives between two pages stops it before the next one. Every page is
+ * submitted in the job's [CancelGroup], so a cancel from the job list that
+ * names a page already printed still stops the rest of the document.
  *
  * [events] are called on whatever thread the engine answers on.
  */
@@ -106,7 +108,7 @@ class SystemPrintJob(
     private val events: Events,
     /** What the engine's job list shows as the job's source. */
     private val source: String? = null,
-) {
+) : CancelGroup {
     /** What the job came to, for the adapter to tell Android. */
     interface Events {
         /** The engine has begun the first page. */
@@ -139,20 +141,20 @@ class SystemPrintJob(
      * [Events.onCancelled] when it has stopped: at once for a job still
      * waiting, at the engine's next check for one printing.
      */
-    fun cancel(): CancelOutcome {
+    override fun cancel(): CancelOutcome {
         val id = synchronized(lock) {
             if (finished) return CancelOutcome.ALREADY_FINISHED
             cancelRequested = true
             currentJobId
         }
-        val outcome = id?.let(engine::cancel) ?: CancelOutcome.ALREADY_FINISHED
+        val outcome = id?.let(engine::cancelOne) ?: CancelOutcome.ALREADY_FINISHED
         // The page had just finished and the next one is not yet queued; the
         // flag stops the job before it is.
         return if (outcome == CancelOutcome.ALREADY_FINISHED) CancelOutcome.STOPPING else outcome
     }
 
     private fun submit(index: Int) {
-        val id = engine.submit(Caller.SystemPrint, startReporting(index, pages.page(index)), options, source) { result ->
+        val id = engine.submit(Caller.SystemPrint, startReporting(index, pages.page(index)), options, source, this) { result ->
             onPageResult(index, result)
         }
         // With an engine that answers before submit returns, the page may
@@ -192,6 +194,7 @@ class SystemPrintJob(
 
     private fun finish(report: () -> Unit) {
         synchronized(lock) { finished = true }
+        engine.release(this)
         pages.close()
         report()
     }
