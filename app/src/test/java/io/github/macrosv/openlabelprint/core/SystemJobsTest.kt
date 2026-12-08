@@ -287,18 +287,40 @@ class SystemJobsTest {
     @Test
     fun aPrinterIdRoundTrips() {
         val printer = Printer(device, driver)
-        val id = SystemPrinterId.of(printer)
-        assertEquals("fake@/dev/bus/usb/001/004", id.localId)
-        assertEquals(id, SystemPrinterId.parse(id.localId))
-        assertEquals(printer.id, id.enginePrinterId)
+        val localId = SystemPrinterId.forAll(listOf(printer)).keys.single()
+        assertEquals("fake@${device.usbId}#1", localId)
+        assertEquals(SystemPrinterId("fake", device.usbId.toString(), 1), SystemPrinterId.parse(localId))
+    }
+
+    /**
+     * The id must survive a replug, which gives the printer a new device
+     * path; Android listed a new copy of it each time (tablet check,
+     * 2026-12-07).
+     */
+    @Test
+    fun aReplugKeepsThePrintersId() {
+        val before = SystemPrinterId.forAll(listOf(Printer(device, driver))).keys
+        val after = SystemPrinterId.forAll(listOf(Printer(device.copy(key = "/dev/bus/usb/001/009"), driver))).keys
+        assertEquals(before, after)
+    }
+
+    /** Two printers of one model are told apart by their order on the bus. */
+    @Test
+    fun twoPrintersOfOneModelHaveTheirOwnIds() {
+        val second = device.copy(key = "/dev/bus/usb/001/005")
+        val ids = SystemPrinterId.forAll(listOf(Printer(device, driver), Printer(second, driver)))
+        assertEquals(listOf("fake@${device.usbId}#1", "fake@${device.usbId}#2"), ids.keys.toList())
+        assertEquals(second, ids.getValue("fake@${device.usbId}#2").device)
     }
 
     @Test
     fun anIdThisAppDidNotMakeIsNotParsed() {
         assertNull(SystemPrinterId.parse(null))
         assertNull(SystemPrinterId.parse("no-separator"))
-        assertNull(SystemPrinterId.parse("@/dev/bus/usb/001/004"))
-        assertNull(SystemPrinterId.parse("fake@"))
+        assertNull(SystemPrinterId.parse("@0922:0028#1"))
+        assertNull(SystemPrinterId.parse("fake@#1"))
+        assertNull(SystemPrinterId.parse("fake@0922:0028"))
+        assertNull(SystemPrinterId.parse("fake@0922:0028#0"))
     }
 
     /** Plugging and unplugging changes only the printers that came or went. */

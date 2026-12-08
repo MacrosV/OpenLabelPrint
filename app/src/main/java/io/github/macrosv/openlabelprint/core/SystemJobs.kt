@@ -12,31 +12,45 @@ import java.io.Closeable
 // they run as JVM tests; SystemPrintService only adapts them.
 
 /**
- * A printer's id in Android's print system: its driver and its USB device,
- * so the Print dialog can tell two printers apart and the same printer keeps
- * its id while it stays plugged in (coordinator, Sprint 124 decision 5,
- * 2026-11-11).
+ * A printer's id in Android's print system: its driver, its USB model, and
+ * which of the attached printers of that model it is, counted in bus order.
+ *
+ * Android remembers every id it has been given and lists the missing ones
+ * as offline. The id once held the USB device path, which changes each time
+ * the printer is plugged in, so every replug added another copy of the same
+ * printer (tablet check, 2026-12-07). The model and its count are the same
+ * from one plug to the next. Android 10 and later hide a device's serial
+ * number until the user allows the device, so the serial number cannot be
+ * used to tell two printers of one model apart.
  */
-data class SystemPrinterId(val driverId: String, val deviceKey: String) {
+data class SystemPrinterId(val driverId: String, val model: String, val ordinal: Int) {
 
     /** The string Android keeps as the printer's local id. */
-    val localId: String get() = "$driverId$SEPARATOR$deviceKey"
-
-    /** The same printer's [Printer.id], which the engine looks it up by. */
-    val enginePrinterId: String get() = Printer.idFor(deviceKey)
+    val localId: String get() = "$driverId$SEPARATOR$model$ORDINAL$ordinal"
 
     companion object {
         // Driver ids are lower case with hyphens (driver-api), so the first
-        // '@' always ends the driver id, whatever the device key holds.
+        // '@' always ends the driver id.
         private const val SEPARATOR = '@'
+        private const val ORDINAL = '#'
 
-        fun of(printer: Printer): SystemPrinterId = SystemPrinterId(printer.driver.id, printer.device.key)
+        /** Every printer in [printers], by the local id Android knows it by. */
+        fun forAll(printers: List<Printer>): Map<String, Printer> {
+            val seen = HashMap<Pair<String, String>, Int>()
+            return printers.associateBy { printer ->
+                val model = printer.device.usbId.toString()
+                val ordinal = seen.merge(printer.driver.id to model, 1, Int::plus)!!
+                SystemPrinterId(printer.driver.id, model, ordinal).localId
+            }
+        }
 
         /** The id a [localId] came from, or `null` if this app did not make it. */
         fun parse(localId: String?): SystemPrinterId? {
             val at = localId?.indexOf(SEPARATOR) ?: return null
-            if (at <= 0 || at == localId.length - 1) return null
-            return SystemPrinterId(localId.substring(0, at), localId.substring(at + 1))
+            val hash = localId.lastIndexOf(ORDINAL)
+            if (at <= 0 || hash <= at + 1) return null
+            val ordinal = localId.substring(hash + 1).toIntOrNull()?.takeIf { it > 0 } ?: return null
+            return SystemPrinterId(localId.substring(0, at), localId.substring(at + 1, hash), ordinal)
         }
     }
 }

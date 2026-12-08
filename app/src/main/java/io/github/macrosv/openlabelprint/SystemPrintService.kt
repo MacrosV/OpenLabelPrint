@@ -56,16 +56,16 @@ class SystemPrintService : android.printservice.PrintService() {
 
     override fun onPrintJobQueued(printJob: PrintJob) {
         val info = printJob.info
-        val printerId = SystemPrinterId.parse(info.printerId?.localId)
-        val driver = printerId?.let { id -> openLabelPrint.registry.drivers.firstOrNull { it.id == id.driverId } }
+        val printer = info.printerId?.localId?.let { SystemPrinterId.forAll(openLabelPrint.engine.printers())[it] }
+        val driver = printer?.driver
         val document = printJob.document.data
-        if (printerId == null || driver == null || document == null) {
+        if (printer == null || driver == null || document == null) {
             document?.close()
             printJob.fail(SystemJobFailure.reasonFor(Status.NO_PRINTER))
             return
         }
         val options = PrintOptions.of(
-            printerId = printerId.enginePrinterId,
+            printerId = printer.id,
             mediaId = LabelSizes.mediaIdFor(driver, info.attributes.mediaSize?.id),
             copies = info.copies,
             jobName = info.label,
@@ -158,7 +158,7 @@ class SystemPrintService : android.printservice.PrintService() {
 
         private fun refresh() {
             if (isDestroyed) return
-            val attached = openLabelPrint.engine.printers().associateBy { SystemPrinterId.of(it).localId }
+            val attached = SystemPrinterId.forAll(openLabelPrint.engine.printers())
             val listed = printers.map { it.id.localId }.toSet()
             val change = PrinterListChange.between(listed, attached.keys)
             if (change.isEmpty) return
@@ -166,7 +166,7 @@ class SystemPrintService : android.printservice.PrintService() {
                 removePrinters(change.removed.map { generatePrinterId(it) })
             }
             if (change.added.isNotEmpty()) {
-                addPrinters(change.added.map { info(attached.getValue(it)) })
+                addPrinters(change.added.map { info(it, attached.getValue(it)) })
             }
         }
 
@@ -176,8 +176,8 @@ class SystemPrintService : android.printservice.PrintService() {
          * user picks it. Only the sizes from [LabelSizes], the driver's dpi,
          * no margins and monochrome (decision 4).
          */
-        private fun info(printer: Printer): PrinterInfo {
-            val id = generatePrinterId(SystemPrinterId.of(printer).localId)
+        private fun info(localId: String, printer: Printer): PrinterInfo {
+            val id = generatePrinterId(localId)
             val driver = printer.driver
             val capabilities = PrinterCapabilitiesInfo.Builder(id).apply {
                 LabelSizes.of(driver).forEach { size ->
