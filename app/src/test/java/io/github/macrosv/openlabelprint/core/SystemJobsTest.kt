@@ -244,6 +244,22 @@ class SystemJobsTest {
         assertEquals("the finished job no longer answers for its pages", CancelOutcome.ALREADY_FINISHED, engine.cancel(pageOneId))
     }
 
+    /**
+     * A job sent while a document prints waits for the whole document, not
+     * just its current page; pages go in one at a time, so the receipt had
+     * printed between two pages (MANUAL-TESTS 42.8, 2026-12-07).
+     */
+    @Test
+    fun aJobSentDuringADocumentWaitsForAllOfIt() {
+        val worker = ManualExecutor()
+        val engine = engine(worker)
+        SystemPrintJob(engine, PrintOptions(), FakePages(listOf(FakeImage(16, 3), FakeImage(16, 4))), RecordedEvents()).start()
+        engine.submit(Caller.ThisApp, FakeSource(FakeImage(16, 9)), PrintOptions()) {}
+        worker.runAll()
+
+        assertEquals(listOf(3, 4, 9), driver.encoded.map { it.first.height })
+    }
+
     /** A job that has finished cannot be cancelled. */
     @Test
     fun aFinishedJobIsAlreadyFinished() {

@@ -180,7 +180,7 @@ class PrintEngine(
             return null
         }
         try {
-            worker.execute { runJob(job) }
+            worker.execute { runNext() }
         } catch (e: RejectedExecutionException) {
             synchronized(lock) {
                 accepted -= job
@@ -228,11 +228,28 @@ class PrintEngine(
         return CancelOutcome.REMOVED
     }
 
-    /** One job on the worker, unless it was cancelled while it waited. */
-    private fun runJob(job: Job) {
-        synchronized(lock) {
-            if (job !in accepted) return
-            job.stage = JobStage.FINDING_PRINTER
+    /** The group of the job the worker ran last, which goes first while it has pages left; guarded by [lock]. */
+    private var runningGroup: CancelGroup? = null
+
+    /**
+     * Runs the next waiting job on the worker. Each accepted job adds one
+     * run, so the runs and the jobs come out even; a run whose job was
+     * cancelled while it waited finds nothing and returns.
+     *
+     * A group's next page goes ahead of jobs accepted earlier: the pages of a
+     * document are submitted one at a time, and in plain order a receipt
+     * sent mid-document printed between two of its pages (MANUAL-TESTS 42.8,
+     * 2026-12-07; SystemPrintJob promises a document never interleaves).
+     */
+    private fun runNext() {
+        val job = synchronized(lock) {
+            val waiting = accepted.filter { it.stage == JobStage.WAITING }
+            val next = waiting.firstOrNull { runningGroup != null && groups[it.id] === runningGroup }
+                ?: waiting.firstOrNull()
+                ?: return
+            next.stage = JobStage.FINDING_PRINTER
+            runningGroup = groups[next.id]
+            next
         }
         val result = try {
             run(job)
